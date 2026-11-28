@@ -182,7 +182,7 @@ async function ensureBuyerProfile(userId: string) {
   return buyer
 }
 
-// ── GET ALL LISTINGS ──────────────────────────────────────────────────
+// ── GET ALL LISTINGS ────────────────
 router.get('/', optionalAuth, async (req: AuthRequest, res: Response) => {
   try {
     const { crop, location } = req.query

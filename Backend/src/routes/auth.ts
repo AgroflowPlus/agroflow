@@ -24,12 +24,16 @@ function secretsMatch(provided: string, expected: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-// Accepts Nigerian formats: 08012345678, 8012345678, +2348012345678
+// Nigerian mobile numbers, always stored in local format: 08012345678
 function normalizePhone(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
-  const digits = raw.replace(/[\s()-]/g, "");
-  if (!/^\+?\d{10,15}$/.test(digits)) return null;
-  return digits;
+  let digits = raw.replace(/[\s().-]/g, "");
+
+  if (digits.startsWith("+234")) digits = "0" + digits.slice(4);
+  else if (digits.startsWith("234") && digits.length === 13) digits = "0" + digits.slice(3);
+  else if (/^[789][01]\d{8}$/.test(digits)) digits = "0" + digits; // typed without the leading 0
+
+  return /^0[7-9][01]\d{8}$/.test(digits) ? digits : null;
 }
 
 function generateToken(payload: { id: string; email: string; role: string }) {
@@ -88,7 +92,7 @@ router.post('/register', async (req: Request, res: Response) => {
     if (phone !== undefined && phone !== null && String(phone).trim() !== "") {
       cleanPhone = normalizePhone(phone);
       if (!cleanPhone) {
-        res.status(400).json({ error: "Please enter a valid phone number" });
+        res.status(400).json({ error: "Please enter a valid phone number, e.g. 08012345678" });
         return;
       }
     }
@@ -391,6 +395,75 @@ router.post("/create-admin", async (req: Request, res: Response) => {
   } catch (error) {
     console.error("Create admin error:", error);
     res.status(500).json({ error: "Something went wrong" });
+  }
+});
+
+// ── SWITCH MODE (buyer ⇄ farmer on the same account) ──────
+router.post("/switch-mode", protect, async (req: AuthRequest, res: Response) => {
+  try {
+    const { mode } = req.body;
+    if (mode !== "buyer" && mode !== "farmer") {
+      res.status(400).json({ error: "Mode must be buyer or farmer" });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
+    if (!user) {
+      res.status(404).json({ error: "User not found" });
+      return;
+    }
+    if (user.status === "suspended") {
+      res.status(403).json({ error: "Your account has been suspended. Contact support." });
+      return;
+    }
+    if (user.role === "admin") {
+      res.status(400).json({ error: "Admin accounts can't switch modes" });
+      return;
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (mode === "farmer") {
+        await tx.farmer.upsert({
+          where: { userId: user.id },
+          update: {},
+          create: { userId: user.id, location: user.location || "" },
+        });
+        await tx.seller.upsert({
+          where: { userId: user.id },
+          update: {},
+          create: { userId: user.id },
+        });
+      } else {
+        await tx.buyer.upsert({
+          where: { userId: user.id },
+          update: {},
+          create: { userId: user.id, preferredLocation: user.location },
+        });
+      }
+      return tx.user.update({ where: { id: user.id }, data: { role: mode } });
+    });
+
+    const token = generateToken({
+      id: updated.id,
+      email: updated.email,
+      role: updated.role,
+    });
+
+    res.json({
+      message: `Switched to ${mode} mode`,
+      token,
+      user: {
+        id: updated.id,
+        name: updated.name,
+        email: updated.email,
+        role: updated.role,
+        location: updated.location,
+        phone: updated.phone,
+      },
+    });
+  } catch (error) {
+    console.error("Switch mode error:", error);
+    res.status(500).json({ error: "Could not switch mode" });
   }
 });
 

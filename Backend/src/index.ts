@@ -46,7 +46,7 @@ const PORT = process.env.PORT || 5000;
 // ── CORS: Allow specific origins from environment ──────────────────
 // Entries are trimmed because "a.com, b.com" (with a space after the comma)
 // silently failed to match the second origin.
-const allowedOrigins = (process.env.ALLOWED_ORIGINS || "")
+const envOrigins = (process.env.ALLOWED_ORIGINS || "")
   .split(",")
   .map((o) => o.trim())
   .filter(Boolean);
@@ -54,6 +54,18 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || "")
 // localhost is only trusted outside production. Set ALLOW_LOCALHOST_CORS=true
 // if you need to point a local frontend at the deployed API.
 const allowLocalhost = !isProduction || process.env.ALLOW_LOCALHOST_CORS === "true";
+
+const localhostOrigins = [
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+];
+
+const allowedOrigins = [
+  ...envOrigins,
+  ...(allowLocalhost ? localhostOrigins : []),
+];
 
 app.use(
   cors({

@@ -83,18 +83,24 @@ model Buyer {
 }
 
 model Seller {
-  id                 String             @id @default(cuid())
-  userId             String             @unique
-  verificationStatus VerificationStatus @default(unverified)
-  selfieUrl          String?
-  verificationNote   String?
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
-  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  listings           Listing[]
-  matches            Match[]
-  orders             Order[]
-  reviews            Review[]           // Reviews received by this seller
+  id                     String             @id @default(cuid())
+  userId                 String             @unique
+  verificationStatus     VerificationStatus @default(unverified)
+  selfieUrl              String?
+  verificationNote       String?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  user                   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listings               Listing[]
+  matches                Match[]
+  orders                 Order[]
+  reviews                Review[]           // Reviews received by this seller
+  // ── NEW: Payout details ──────────────────────────────
+  paystackSubaccountCode String?            // Paystack's subaccount ID, once created
+  bankName               String?
+  bankAccountNumber      String?
+  bankAccountName        String?            // returned by Paystack after verifying account
+  payoutSetupComplete    Boolean            @default(false)
 }
 
 model Listing {
@@ -172,23 +178,30 @@ model Match {
 }
 
 model Order {
-  id              String      @id @default(dbgenerated("gen_random_uuid()"))
-  matchId         String      @unique
-  buyerId         String
-  sellerId        String
-  status          OrderStatus @default(placed)
-  statusHistory   Json        @default("[]")
-  notes           String?
-  riderName       String?     // Rider's name assigned to this order
-  riderPhone      String?     // Rider's phone number
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @default(now()) @updatedAt
-  sellerConfirmed Boolean     @default(false)
-  buyerConfirmed  Boolean     @default(false)
-  buyer           Buyer       @relation(fields: [buyerId], references: [id], onUpdate: NoAction)
-  match           Match       @relation(fields: [matchId], references: [id], onUpdate: NoAction)
-  seller          Seller      @relation(fields: [sellerId], references: [id], onUpdate: NoAction)
-  review          Review?     // One-to-one relationship with Review
+  id                    String        @id @default(dbgenerated("gen_random_uuid()"))
+  matchId               String        @unique
+  buyerId               String
+  sellerId              String
+  status                OrderStatus   @default(placed)
+  statusHistory         Json          @default("[]")
+  notes                 String?
+  riderName             String?       // Rider's name assigned to this order
+  riderPhone            String?       // Rider's phone number
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @default(now()) @updatedAt
+  sellerConfirmed       Boolean       @default(false)
+  buyerConfirmed        Boolean       @default(false)
+  buyer                 Buyer         @relation(fields: [buyerId], references: [id], onUpdate: NoAction)
+  match                 Match         @relation(fields: [matchId], references: [id], onUpdate: NoAction)
+  seller                Seller        @relation(fields: [sellerId], references: [id], onUpdate: NoAction)
+  review                Review?       // One-to-one relationship with Review
+  // ── NEW: Escrow payment tracking ─────────────────────
+  amount                Float?        // total order value in Naira
+  paymentStatus         PaymentStatus @default(pending)
+  paystackReference     String?       @unique // Paystack's transaction reference
+  paidAt                DateTime?
+  releasedAt            DateTime?     // when funds were transferred to seller
+  paystackTransferCode  String?       // Paystack's transfer reference, once released
 }
 
 model Review {
@@ -262,7 +275,7 @@ model ChatMessage {
   session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 }
 
-// ── KNOWLEDGE BASE ──────────────────────────────────────────────────────────
+// ── KNOWLEDGE BASE ────────────────────
 model knowledge_base {
   id             BigInt                   @id @default(autoincrement())
   content        String
@@ -347,4 +360,13 @@ enum VerificationStatus {
   pending
   verified
   rejected
+}
+
+// ── NEW enum ──────
+enum PaymentStatus {
+  pending    // order placed, awaiting payment
+  paid       // buyer paid, funds held by platform
+  released   // funds transferred to seller (escrow released)
+  refunded   // buyer refunded (order cancelled after payment)
+  failed     // payment attempt failed
 }
