@@ -66,21 +66,6 @@ function FarmerWithAI() {
   )
 }
 
-// Auto-redirect based on saved session
-function AutoRedirect() {
-  // Refresh session timestamp every time app opens
-  useEffect(() => { authService.refreshSession() }, [])
-
-  if (authService.isSessionValid()) {
-    const user = authService.getUser()
-    if (user?.role === 'farmer') return <Navigate to="/farmer/dashboard" replace />
-    if (user?.role === 'buyer')  return <Navigate to="/buyer/dashboard"  replace />
-    if (user?.role === 'seller') return <Navigate to="/seller/dashboard" replace />
-  }
-
-  return <Onboarding />
-}
-
 // Landing route: show the buyer dashboard to guests and buyers,
 // redirect farmers/sellers to their own dashboards.
 function BuyerDashboardOrRedirect() {
