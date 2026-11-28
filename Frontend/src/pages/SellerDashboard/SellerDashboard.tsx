@@ -1,4 +1,4 @@
-import { useState, useEffect} from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   RiLeafFill,
@@ -25,6 +25,7 @@ import {
 } from "../../services/marketService";
 import { sellerService } from "../../services/sellerService";
 import { authService } from "../../services/authService";
+import { switchMode } from "../../services/modeService"; // Added for switching
 import { useToast } from "../../context/ToastContext";
 import { ConfirmModal } from "../../components/ConfirmModal/ConfirmModal";
 import { LoadingButton } from "../../components/LoadingButton/LoadingButton";
@@ -39,6 +40,7 @@ import { SectionSettings } from "../BuyerSellerDashboard/sections/SectionSetting
 import { SectionPostListing } from "../BuyerSellerDashboard/sections/SectionPostListing";
 import { SectionOrders } from "../BuyerSellerDashboard/sections/SectionOrders";
 import FloatingAI from "../../components/FloatingAI/FloatingAI";
+import { ModeSwitchCard } from "../../components/ModeSwitchCard/ModeSwitchCard"; // Added
 import styles from "../BuyerSellerDashboard/BuyerSellerDashboard.module.css";
 
 type Section =
@@ -104,6 +106,7 @@ export default function SellerDashboard() {
   }>({ show: false, type: "delete" });
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [switching, setSwitching] = useState(false); // Added for mode switch loading state
 
   // ── Verification State ──────────────────────────────────────────────
   const [showVerificationModal, setShowVerificationModal] = useState(false);
@@ -252,6 +255,20 @@ export default function SellerDashboard() {
     }
   };
 
+  // ── Handler for switching to buyer mode ──────────────────────────────
+  const handleSwitchToBuying = async () => {
+    if (switching) return;
+    setSwitching(true);
+    try {
+      await switchMode("buyer");
+      navigate("/");
+    } catch (e: any) {
+      addToast(e.message || "Could not switch", "error");
+    } finally {
+      setSwitching(false);
+    }
+  };
+
   const sidebarNavItems: {
     id: Section;
     label: string;
@@ -363,6 +380,7 @@ export default function SellerDashboard() {
             setConfirmModal({ show: false, type: "delete" });
           }}
           onCancel={() => setConfirmModal({ show: false, type: "delete" })}
+          isDanger={confirmModal.type === "reject"}
         />
 
         <ConfirmModal
@@ -371,6 +389,7 @@ export default function SellerDashboard() {
           message="Are you sure you want to log out? You will need to login again to access your account."
           onConfirm={confirmLogout}
           onCancel={() => setShowLogoutConfirm(false)}
+          isDanger={true}
         />
 
         <div
@@ -420,6 +439,20 @@ export default function SellerDashboard() {
               </button>
             ))}
           </nav>
+
+         {/* ── Mode Switch Cards added here ── */}
+          <div className={styles.sidebarModeSwitch}>
+            <ModeSwitchCard
+              compact
+              title="Want to buy produce?"
+              text="Browse the marketplace. Your farm data stays safe."
+              buttonLabel="Switch to Buying"
+              onClick={handleSwitchToBuying}
+              loading={switching}
+            />
+          </div>
+          
+
           <div className={styles.sidebarBottom}>
             <LoadingButton
               loading={isLoggingOut}

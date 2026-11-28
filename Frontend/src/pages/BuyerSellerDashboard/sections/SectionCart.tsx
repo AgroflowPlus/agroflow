@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useCartStore } from '../../../store/cartStore';
 import { marketService } from '../../../services/marketService';
 import { useToast } from '../../../context/ToastContext';
+import { useAuthGate } from '../../../hooks/useAuthGate';
 import { LoadingButton } from '../../../components/LoadingButton/LoadingButton';
 import { 
   RiShoppingCartLine, 
@@ -19,57 +20,60 @@ interface Props {
 export function SectionCart({ onOrderPlaced }: Props) {
   const { items, removeItem, updateQty, clearCart } = useCartStore();
   const { addToast } = useToast();
+  const { requireAuth } = useAuthGate();
   const [isCheckingOut, setIsCheckingOut] = useState(false);
 
   const totalQuantity = items.reduce((s, i) => s + i.quantity, 0);
 
-  const handleCheckout = async () => {
-    if (items.length === 0) {
-      addToast('Your cart is empty', 'error');
-      return;
-    }
-
-    // ── VALIDATE REMAINING QUANTITY BEFORE CHECKOUT ──────────────────
-    for (const item of items) {
-      if (item.quantity > item.listing.remainingQty) {
-        addToast(
-          `Only ${item.listing.remainingQty}kg available for ${item.listing.cropType}. Please reduce your quantity.`,
-          'error'
-        );
+  const handleCheckout = () => {
+    requireAuth(async () => {
+      if (items.length === 0) {
+        addToast('Your cart is empty', 'error');
         return;
       }
-    }
 
-    setIsCheckingOut(true);
-    try {
-      // Submit each item as a request
-      const results = await Promise.all(
-        items.map(async (item) => {
-          const result = await marketService.createRequest(
-            item.listing.id,
-            item.quantity,
-            `Order from cart: ${item.quantity}kg of ${item.listing.cropType}`,
-            item.listing.location
+      // ── VALIDATE REMAINING QUANTITY BEFORE CHECKOUT ──────────────────
+      for (const item of items) {
+        if (item.quantity > item.listing.remainingQty) {
+          addToast(
+            `Only ${item.listing.remainingQty}kg available for ${item.listing.cropType}. Please reduce your quantity.`,
+            'error'
           );
-          return result;
-        })
-      );
-
-      const failed = results.filter((r) => !r.success);
-      if (failed.length > 0) {
-        console.error('Failed order results:', failed);
-        addToast(failed[0].error || `${failed.length} items failed to order`, 'error');
-      } else {
-        addToast('All orders placed successfully!', 'success');
-        clearCart();
-        onOrderPlaced();
+          return;
+        }
       }
-    } catch (error) {
-      console.error('Checkout error:', error);
-      addToast('Failed to place orders. Please try again.', 'error');
-    } finally {
-      setIsCheckingOut(false);
-    }
+
+      setIsCheckingOut(true);
+      try {
+        // Submit each item as a request
+        const results = await Promise.all(
+          items.map(async (item) => {
+            const result = await marketService.createRequest(
+              item.listing.id,
+              item.quantity,
+              `Order from cart: ${item.quantity}kg of ${item.listing.cropType}`,
+              item.listing.location
+            );
+            return result;
+          })
+        );
+
+        const failed = results.filter((r) => !r.success);
+        if (failed.length > 0) {
+          console.error('Failed order results:', failed);
+          addToast(failed[0].error || `${failed.length} items failed to order`, 'error');
+        } else {
+          addToast('All orders placed successfully!', 'success');
+          clearCart();
+          onOrderPlaced();
+        }
+      } catch (error) {
+        console.error('Checkout error:', error);
+        addToast('Failed to place orders. Please try again.', 'error');
+      } finally {
+        setIsCheckingOut(false);
+      }
+    });
   };
 
   if (items.length === 0) {

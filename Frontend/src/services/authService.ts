@@ -5,53 +5,89 @@ import type {
 } from "../types/auth";
 import { BASE_URL } from "./apiConfig";
 
-// ── "Just logged in" flag key ──────────────────────────────────────────────
+// ── "Just logged in" flag key ───────────
 const JUST_LOGGED_IN_KEY = "agf_just_logged_in";
 const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+export class ApiError extends Error {
+  status: number;
+  kind: "server" | "timeout" | "network" | "invalid_response";
+  constructor(message: string, status = 0, kind: ApiError["kind"] = "server") {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.kind = kind;
+  }
+}
+
+function messageForStatus(status: number): string {
+  if (status === 429) return "Too many attempts. Please wait a minute and try again.";
+  if (status === 502 || status === 503 || status === 504)
+    return "The server is starting up. Please try again in a few seconds.";
+  if (status >= 500) return "Something went wrong. Please try again shortly.";
+  return "Something went wrong. Please try again.";
+}
+
+// Turns any error into the text the user should see
+export function authErrorMessage(err: unknown, context: "login" | "register"): string {
+  if (err instanceof ApiError) {
+    if (err.kind !== "server") return err.message; // timeout, network, bad response
+    if (context === "login" && err.status === 401) {
+      return "Incorrect email, phone number or password.";
+    }
+    return err.message; // the server's own message (suspended, email taken, etc.)
+  }
+  return "Something went wrong. Please try again.";
+}
 
 /* ── Real API request ──────────────────────────────────── */
 async function request<T>(endpoint: string, options: RequestInit): Promise<T> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000); // 15 second timeout
+  // 30s because Render's free tier can take a while to wake up
+  const timeout = setTimeout(() => controller.abort(), 30000);
 
+  let res: Response;
   try {
-    const res = await fetch(`${BASE_URL}${endpoint}`, {
+    res = await fetch(`${BASE_URL}${endpoint}`, {
       headers: { "Content-Type": "application/json" },
       signal: controller.signal,
       ...options,
     });
-    clearTimeout(timeout);
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error ?? data.message ?? "Something went wrong");
-    }
-    return data as T;
   } catch (error: any) {
     clearTimeout(timeout);
-
-    // Handle timeout
-    if (error.name === "AbortError") {
-      throw new Error("Something went wrong. Please try again.");
-    }
-
-    // Handle network errors
-    if (
-      !navigator.onLine ||
-      error.message === "Failed to fetch" ||
-      error.message === "NetworkError"
-    ) {
-      throw new Error(
-        "No internet connection. Please check your network and try again.",
+    if (error?.name === "AbortError") {
+      throw new ApiError(
+        "The server is taking too long to respond. It may be waking up, so please try again in a few seconds.",
+        0,
+        "timeout",
       );
     }
-
-    // Re-throw the error if it's already a user-friendly message
-    if (error.message && !error.message.includes("fetch")) {
-      throw error;
-    }
-
-    throw new Error("Something went wrong. Please try again.");
+    throw new ApiError(
+      "Can't reach the server. Check your internet connection and try again.",
+      0,
+      "network",
+    );
   }
+  clearTimeout(timeout);
+
+  let data: any = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* body wasn't JSON */
+  }
+
+  if (!res.ok) {
+    throw new ApiError(
+      data?.error ?? data?.message ?? messageForStatus(res.status),
+      res.status,
+      "server",
+    );
+  }
+  if (data === null) {
+    throw new ApiError("The server sent an unexpected response. Please try again.", res.status, "invalid_response");
+  }
+  return data as T;
 }
 
 function clearStoredSession() {
@@ -72,6 +108,7 @@ export const authService = {
         phone: payload.phone,
         password: payload.password,
         role: payload.role,
+        location: payload.location, 
       }),
     });
   },
@@ -91,6 +128,15 @@ export const authService = {
     localStorage.setItem("agf_user", JSON.stringify(res.user));
     localStorage.setItem("agf_session_time", Date.now().toString());
     sessionStorage.setItem(JUST_LOGGED_IN_KEY, "1");
+  },
+
+  // Update token + user after a mode switch. Only raises the "welcome" flag
+  // (onboarding slides + choice modal) when explicitly asked to.
+  updateSession: (token: string, user: any, opts?: { showWelcome?: boolean }) => {
+    localStorage.setItem("agf_token", token);
+    localStorage.setItem("agf_user", JSON.stringify(user));
+    localStorage.setItem("agf_session_time", Date.now().toString());
+    if (opts?.showWelcome) sessionStorage.setItem(JUST_LOGGED_IN_KEY, "1");
   },
 
   // Returns true exactly once per login — reading it clears it

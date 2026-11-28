@@ -7,6 +7,7 @@ import {
   RiSettings4Line,
   RiLogoutBoxRLine,
   RiStore3Line,
+  RiMicLine,
   RiTimeLine,
   RiCheckDoubleLine,
   RiBellLine,
@@ -16,6 +17,7 @@ import {
   RiHomeSmileLine,
   RiRobot2Fill,
   RiShoppingBagLine,
+  RiArrowRightUpLine,
 } from "react-icons/ri";
 import { MdOutlineMenu, MdClose, MdFavorite } from "react-icons/md";
 import { FaSeedling } from "react-icons/fa";
@@ -48,6 +50,9 @@ import { useCartStore } from "../../store/cartStore";
 import { useFavoritesStore } from "../../store/favoritesStore";
 import { LoadingButton } from "../../components/LoadingButton/LoadingButton";
 import PageLoader from "../../components/PageLoader/PageLoader";
+import { useAuthGate } from '../../hooks/useAuthGate';
+import { useSellerEntry } from '../../hooks/useSellerEntry';
+import { ModeSwitchCard } from '../../components/ModeSwitchCard/ModeSwitchCard';
 import styles from "./BuyerSellerDashboard.module.css";
 
 type Section =
@@ -67,6 +72,8 @@ const SECTION_STORAGE_KEY = "buyer_section";
 export default function BuyerDashboard() {
   const navigate = useNavigate();
   const { addToast } = useToast();
+  const { requireAuth, isGuest } = useAuthGate();
+  const { goSell, askSwitch, confirmSwitch, cancelSwitch } = useSellerEntry();
   const [user, setUser] = useState(
     authService.getUser() ?? {
       id: "mock-001",
@@ -79,13 +86,6 @@ export default function BuyerDashboard() {
     },
   );
 
-  const initials =
-    user.name
-      ?.split(" ")
-      .map((n: string) => n[0])
-      .join("")
-      .toUpperCase() ?? "BU";
-  
   // ── Save section to sessionStorage and restore on mount ──────────────
   const [section, setSection] = useState<Section>(() => {
     const saved = sessionStorage.getItem(SECTION_STORAGE_KEY);
@@ -220,9 +220,9 @@ export default function BuyerDashboard() {
     try {
       const [listingsData, matchesData, waitlistData, ordersData] = await Promise.allSettled([
         marketService.getListings(user.location),
-        marketService.getMatches(),
-        marketService.getWaitlist(),
-        marketService.getOrders(),
+        isGuest ? Promise.resolve([]) : marketService.getMatches(),
+        isGuest ? Promise.resolve([]) : marketService.getWaitlist(),
+        isGuest ? Promise.resolve([]) : marketService.getOrders(),
       ]);
       if (listingsData.status === 'fulfilled') setListings(listingsData.value);
       if (matchesData.status === 'fulfilled') setMatches(matchesData.value);
@@ -234,14 +234,14 @@ export default function BuyerDashboard() {
     }
   }
 
-  // ── SILENT BACKGROUND REFRESH ────────────────────────────────
+  // ── SILENT BACKGROUND REFRESH ────────
   async function refresh() {
     try {
       const [listingsData, matchesData, waitlistData, ordersData] = await Promise.allSettled([
         marketService.getListings(user.location),
-        marketService.getMatches(),
-        marketService.getWaitlist(),
-        marketService.getOrders(),
+        isGuest ? Promise.resolve([]) : marketService.getMatches(),
+        isGuest ? Promise.resolve([]) : marketService.getWaitlist(),
+        isGuest ? Promise.resolve([]) : marketService.getOrders(),
       ]);
 
       if (listingsData.status === 'fulfilled') {
@@ -299,9 +299,11 @@ export default function BuyerDashboard() {
   const unread = notifs.filter((n) => !n.read).length;
 
   const handleRequestToBuy = (listing: Listing) => {
-    setShowRequestModal({ listing });
-    setRequestQty("");
-    setRequestMsg("");
+    requireAuth(() => {
+      setShowRequestModal({ listing });
+      setRequestQty("");
+      setRequestMsg("");
+    });
   };
 
   const handleListingClick = (listing: Listing) => {
@@ -354,23 +356,22 @@ export default function BuyerDashboard() {
   );
 
   // Convert AI recommendations to Listing format for ListingCard
-const aiListings: Listing[] = aiRecommendations.map((rec) => ({
-  id: rec.listingId,
-  sellerId: rec.sellerId,
-  sellerName: rec.sellerName,
-  sellerEmail: "",
-  sellerPhone: "",
-  cropType: rec.cropType,
-  quantity: rec.quantity,
-  remainingQty: rec.quantity,
-  location: rec.location,
-  description: "",
-  photoUrls: rec.photoUrls || (rec.photoUrl ? [rec.photoUrl] : []),
-  status: "available",
-  createdAt: new Date().toISOString(),
-  distance: rec.distance,
-}));
-
+  const aiListings: Listing[] = aiRecommendations.map((rec) => ({
+    id: rec.listingId,
+    sellerId: rec.sellerId,
+    sellerName: rec.sellerName,
+    sellerEmail: "",
+    sellerPhone: "",
+    cropType: rec.cropType,
+    quantity: rec.quantity,
+    remainingQty: rec.quantity,
+    location: rec.location,
+    description: "",
+    photoUrls: rec.photoUrls || (rec.photoUrl ? [rec.photoUrl] : []),
+    status: "available",
+    createdAt: new Date().toISOString(),
+    distance: rec.distance,
+  }));
 
   const initialCount: number = isMobile ? 2 : 3;
 
@@ -457,10 +458,10 @@ const aiListings: Listing[] = aiRecommendations.map((rec) => ({
     ? aiListings
     : aiListings.slice(0, initialCount);
 
-  // ── Initial load + polling ──────────────────────────────────────
+  // ── Initial load + polling ─────────
   useEffect(() => {
     initialLoad();
-    loadAIRecommendations();
+    if (!isGuest) loadAIRecommendations();
 
     const interval = setInterval(() => {
       refresh();
@@ -482,6 +483,7 @@ const aiListings: Listing[] = aiRecommendations.map((rec) => ({
           refresh();
         }}
         onCancel={() => setConfirmModal({ show: false, type: "delete" })}
+        isDanger={true}
       />
 
       <ConfirmModal
@@ -490,6 +492,15 @@ const aiListings: Listing[] = aiRecommendations.map((rec) => ({
         message="Are you sure you want to log out?"
         onConfirm={confirmLogout}
         onCancel={() => setShowLogoutConfirm(false)}
+        isDanger={true}
+      />
+
+      <ConfirmModal
+        isOpen={askSwitch}
+        title="Switch to a farmer account?"
+        message="You're signed in as a buyer. We'll log you out so you can create a farmer account."
+        onConfirm={confirmSwitch}
+        onCancel={cancelSwitch}
       />
 
       <div
@@ -681,15 +692,10 @@ const aiListings: Listing[] = aiRecommendations.map((rec) => ({
               AgroFlow<span>+</span>
             </span>
           </div>
-          <div className={styles.profileRow}>
-            <div className={styles.profileAvatar}>{initials}</div>
-            <div className={styles.profileInfo}>
-              <div className={styles.profileName}>{user.name}</div>
-              <div className={styles.profileRole}>
-                <RiShoppingCartLine size={10} /> Buyer
-              </div>
-            </div>
-          </div>
+          <div className={styles.profileName}>{isGuest ? "Guest" : user.name}</div>
+<div className={styles.profileRole}>
+  <RiShoppingCartLine size={10} /> {isGuest ? "Browsing" : "Buyer"}
+</div>
         </div>
         <nav className={styles.sidebarNav}>
           <div className={styles.navLabel}>NAVIGATION</div>
@@ -698,8 +704,13 @@ const aiListings: Listing[] = aiRecommendations.map((rec) => ({
               key={item.id}
               className={`${styles.navItem} ${section === item.id ? styles.navItemActive : ""}`}
               onClick={() => {
-                handleSetSection(item.id);
-                setSidebar(false);
+                const guestBlockedSections = ['matches','waitlist','orders','following','notifications','settings','buy'];
+                if (isGuest && guestBlockedSections.includes(item.id)) {
+                  requireAuth(() => handleSetSection(item.id));
+                } else {
+                  handleSetSection(item.id);
+                  setSidebar(false);
+                }
               }}
             >
               <div className={styles.navIcon}>{item.icon}</div>
@@ -710,13 +721,40 @@ const aiListings: Listing[] = aiRecommendations.map((rec) => ({
             </button>
           ))}
         </nav>
+        <ModeSwitchCard
+          title="Are you a farmer?"
+          text="Get crop advice from our AI assistant and sell your harvest to buyers near you."
+          chips={[
+            { icon: <RiRobot2Fill size={11} />, label: 'Chat' },
+            { icon: <RiMicLine size={11} />, label: 'Voice' },
+            { icon: <RiStore3Line size={11} />, label: 'Sell' },
+          ]}
+          buttonLabel="Join as a farmer"
+          onClick={() => { setSidebar(false); goSell(); }}
+        />
         <div className={styles.sidebarBottom}>
-          <button
-            className={`${styles.sidebarBtn} ${styles.sidebarBtnDanger}`}
-            onClick={handleLogout}
-          >
-            <RiLogoutBoxRLine size={15} /> Log Out
-          </button>
+          <div className={styles.sidebarBottom}>
+  {isGuest ? (
+    <button
+      className={styles.sidebarBtn}
+      onClick={() => navigate("/login")}
+    >
+      <RiUserLine size={15} /> Log In / Sign Up
+    </button>
+  ) : (
+    <button
+      className={`${styles.sidebarBtn} ${styles.sidebarBtnDanger}`}
+      onClick={handleLogout}
+    >
+      <RiLogoutBoxRLine size={15} /> Log Out
+    </button>
+  )}
+</div>
+          <div className={styles.sidebarFooterLinks}>
+            <button className={styles.sidebarFooterLink} onClick={() => navigate("/about")}>
+              About AgroFlow+ <RiArrowRightUpLine size={12} />
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -735,8 +773,18 @@ const aiListings: Listing[] = aiRecommendations.map((rec) => ({
               )}
             </button>
             <div className={styles.roleBadge}>
-              <span className={styles.buyerBadge}>Buyer Mode</span>
-            </div>
+  {isGuest ? (
+    <button
+      className={styles.buyerBadge}
+      onClick={() => navigate("/login")}
+      style={{ border: "none", font: "inherit", cursor: "pointer" }}
+    >
+      Log in
+    </button>
+  ) : (
+    <span className={styles.buyerBadge}>● Logged in</span>
+  )}
+</div>
           </div>
           <div style={{ width: 40 }}></div>
           <div className={styles.topbarRight}>
@@ -747,9 +795,13 @@ const aiListings: Listing[] = aiRecommendations.map((rec) => ({
               <RiBellLine size={15} />
               {unread > 0 && <div className={styles.notifBadge} />}
             </button>
-            <div className={styles.topbarIconBtn}>
-              <RiUserLine size={15} />
-            </div>
+            <div
+  className={styles.topbarIconBtn}
+  onClick={() => isGuest && navigate("/login")}
+  style={{ cursor: isGuest ? "pointer" : "default" }}
+>
+  <RiUserLine size={15} />
+</div>
           </div>
         </div>
 

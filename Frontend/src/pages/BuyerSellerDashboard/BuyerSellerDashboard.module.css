@@ -3065,3 +3065,62 @@ input:checked + .slider:before {
     padding: 14px;
   }
 }
+
+
+.sellCard {
+  margin: 12px 14px;
+  padding: 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #3a7d43, #2d6a35);
+  border: 1px solid rgba(168, 216, 50, 0.35);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  color: #fff;
+}
+
+.sellCardIcon {
+  width: 32px; height: 32px; border-radius: 10px;
+  background: rgba(168, 216, 50, 0.2); color: #a8d832;
+  display: flex; align-items: center; justify-content: center;
+  margin-bottom: 10px;
+}
+.sellCardTitle { font-weight: 800; font-size: 14px; margin-bottom: 4px; }
+.sellCardText { font-size: 11.5px; line-height: 1.45; opacity: 0.85; margin-bottom: 12px; }
+.sellCardBtn {
+  width: 100%; padding: 9px 12px; border-radius: 10px; border: none;
+  background: #a8d832; color: #141f15; font-weight: 700; font-size: 12.5px;
+  cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
+}
+.sidebarFooterLinks { display: flex; gap: 14px; padding: 6px 18px 14px; }
+.sidebarFooterLink {
+  background: none; border: none; padding: 0; font-size: 11.5px;
+  color: #9ead9f; cursor: pointer; display: flex; align-items: center; gap: 3px;
+}
+.sidebarFooterLink:hover { color: #2d6a35; }
+
+.sellCardChips { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+.sellCardChips span {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 8px; border-radius: 100px;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 10.5px; font-weight: 600;
+}
+
+
+
+
+
+
+/* Add this to BuyerSellerDashboard.module.css */
+
+.sidebarModeSwitch {
+  padding: 0 16px 16px 16px;
+  margin-top: auto; /* Pushes the card to the bottom if there's extra space */
+  flex-shrink: 0;   /* Prevents the card from getting squished */
+}
+
+/* Make sure the nav takes up the remaining space and scrolls */
+.sidebarNav {
+  flex: 1;
+  overflow-y: auto;
+  /* existing styles... */
+}

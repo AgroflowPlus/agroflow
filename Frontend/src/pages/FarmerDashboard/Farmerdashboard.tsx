@@ -33,6 +33,8 @@ import { VoiceWave } from "../../components/VoiceWave/VoiceWave";
 import { useTTS } from "../../hooks/useTTS";
 import { apiFetch } from "../../services/marketService";
 import { BASE_URL } from "../../services/apiConfig";
+import { switchMode } from "../../services/modeService";
+import { ModeSwitchCard } from "../../components/ModeSwitchCard/ModeSwitchCard";
 
 // ──Onboarding ────────────────────────────────
 import {
@@ -148,6 +150,7 @@ export default function FarmerChat() {
     sessionId: string | null;
   }>({ show: false, sessionId: null });
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [switching, setSwitching] = useState(false);
 
   // ── Onboarding + choice modal — computed at mount time ────────────────────
   const [showOnboarding, setShowOnboarding] = useState(() => shouldShowOnboarding());
@@ -490,6 +493,19 @@ export default function FarmerChat() {
     addToast("Switched to Seller Mode", "success");
   };
 
+  const handleSwitchToBuying = async () => {
+    if (switching) return;
+    setSwitching(true);
+    try {
+      await switchMode("buyer");
+      navigate("/");
+    } catch (e: any) {
+      addToast(e.message || "Could not switch", "error");
+    } finally {
+      setSwitching(false);
+    }
+  };
+
   // ── RENDER: Onboarding takes priority ──────────────────────────────────────
   if (showOnboarding) {
     return <FarmerOnboarding onComplete={handleOnboardingComplete} />;
@@ -606,10 +622,21 @@ export default function FarmerChat() {
           </div>
 
           <div className={styles.switchBox}>
-            <div className={styles.switchLbl}>Switch Mode</div>
-            <button className={styles.switchBtn} onClick={switchToSeller}>
-              <RiStore3Line size={14} /> Go to Seller Mode
-            </button>
+            <ModeSwitchCard
+              compact
+              title="Selling your produce?"
+              text="Manage your listings, orders and verification."
+              buttonLabel="Go to Seller Mode"
+              onClick={switchToSeller}
+            />
+            <ModeSwitchCard
+              compact
+              title="Want to buy produce?"
+              text="Browse the marketplace. Your farm data stays safe."
+              buttonLabel="Switch to Buying"
+              onClick={handleSwitchToBuying}
+              loading={switching}
+            />
           </div>
           <div className={styles.sidebarDivider} />
           <div className={styles.sidebarBottom}>

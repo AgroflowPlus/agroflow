@@ -81,6 +81,21 @@ function AutoRedirect() {
   return <Onboarding />
 }
 
+// Landing route: show the buyer dashboard to guests and buyers,
+// redirect farmers/sellers to their own dashboards.
+function BuyerDashboardOrRedirect() {
+  useEffect(() => { authService.refreshSession() }, [])
+
+  if (authService.isSessionValid()) {
+    const user = authService.getUser()
+    if (user?.role === 'farmer') return <Navigate to="/farmer/dashboard" replace />
+    if (user?.role === 'seller') return <Navigate to="/seller/dashboard" replace />
+    // buyers fall through and just render the dashboard below
+  }
+
+  return <BuyerDashboard />
+}
+
 // Guard: redirect to dashboard if already logged in
 function GuestOnly({ children }: { children: React.ReactNode }) {
   if (authService.isSessionValid()) {
@@ -145,11 +160,13 @@ export default function App() {
       <PWAInstallBanner />
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<AutoRedirect />} />
+          <Route path="/" element={<BuyerDashboardOrRedirect />} />
 
           <Route path="/register" element={
             <GuestOnly><Register /></GuestOnly>
           } />
+
+          <Route path="/about" element={<Onboarding />} />
 
           <Route path="/login" element={
             <GuestOnly><Login /></GuestOnly>

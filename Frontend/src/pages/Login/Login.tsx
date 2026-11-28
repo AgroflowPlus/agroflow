@@ -5,31 +5,15 @@ import {
   BsArrowRight, BsEye, BsEyeSlash,
   BsEnvelope, BsLockFill, BsExclamationCircle,
 } from 'react-icons/bs'
-import { authService, getContentImages } from '../../services/authService'
+import { authService, getContentImages, authErrorMessage } from '../../services/authService'
+import { PHONE_RE, cleanPhoneInput } from '../../utils/phone'
 import type { UserRole } from '../../types/auth'
 import styles from '../../styles/auth.module.css'
 
 // ── Identifier validation (email or phone) ───────────────
 function isValidIdentifier(value: string): boolean {
   const isEmail = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(value)
-  const isPhone = /^(\+234|0)[789]\d{9}$/.test(value.replace(/\s+/g, ''))
-  return isEmail || isPhone
-}
-
-// ── User-friendly error messages ──────────────────────────
-function getUserFriendlyError(error: unknown): string {
-  // Network errors
-  if (error instanceof TypeError && error.message === 'Failed to fetch') {
-    return 'Unable to connect. Please check your internet connection.'
-  }
-  
-  // Network errors (alternative)
-  if (error instanceof Error && error.message.includes('NetworkError')) {
-    return 'Connection lost. Please check your network and try again.'
-  }
-  
-  // All other errors
-  return 'Something went wrong. Please try again.'
+  return isEmail || PHONE_RE.test(cleanPhoneInput(value))
 }
 
 export default function Login() {
@@ -59,7 +43,7 @@ export default function Login() {
     if (!identifier.trim()) {
       e.identifier = 'Email or phone number is required'
     } else if (!isValidIdentifier(identifier.trim())) {
-      e.identifier = 'Enter a valid email or Nigerian phone number (e.g. 08012345678)'
+      e.identifier = 'Enter a valid email or phone number (e.g. 08012345678)'
     }
 
     // Password
@@ -81,7 +65,11 @@ export default function Login() {
     setLoading(true)
 
     try {
-      const res = await authService.login({ identifier, password })
+      const id = identifier.trim()
+      const res = await authService.login({
+        identifier: id.includes('@') ? id : cleanPhoneInput(id),
+        password,
+      })
       authService.saveSession(res)
 
       const role: UserRole = res.user.role as UserRole
@@ -98,7 +86,7 @@ export default function Login() {
       }, 80)
 
     } catch (err: unknown) {
-      setApiError(getUserFriendlyError(err))
+      setApiError(authErrorMessage(err, 'login'))
       setLoading(false)
     }
   }
