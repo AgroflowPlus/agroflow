@@ -2,11 +2,14 @@ import { useCallback, useRef } from 'react';
 import { BASE_URL } from '../services/apiConfig';
 
 // ── Text → speakable chunks ───────────────────────────────────
-// The first chunk is short so audio starts quickly. Later chunks are longer
-// so we don't make a request for every few words.
-const FIRST_CHUNK_MIN = 35;   // characters
-const NEXT_CHUNK_MIN  = 90;   // characters
-const LOOKAHEAD       = 2;    // chunks being fetched while one is playing
+// Every request has a fixed cost (connection + network) however short the text
+// is, so tiny chunks finish playing before the next one arrives and you hear
+// pauses. Longer chunks give the next request time to finish while one plays.
+const FIRST_CHUNK_MIN = 120;     // characters, roughly 8 seconds of speech
+const NEXT_CHUNK_MIN  = 260;     // characters
+const LOOKAHEAD       = 4;       // fetch up to 4 chunks at the same time
+const MAX_BUFFER_WAIT_MS = 3000; // most we wait for chunk 2 before speaking chunk 1
+// To go back to one request per reply (no chunking), set both minimums to 100000.
 
 function splitIntoChunks(text: string): string[] {
   const clean = text
@@ -105,6 +108,7 @@ export function useTTS() {
     onEnd?: () => void,
   ) => {
     stop();
+    const t0 = performance.now();
     const runId = runRef.current;
     const isCurrent = () => runRef.current === runId;
 
@@ -152,9 +156,32 @@ export function useTTS() {
         start(i); // no-op if already started
         const job = jobs.get(i);
         if (!job) return;
+        const waitedFrom = performance.now();
         const url = await job;
+        const waitedMs = Math.round(performance.now() - waitedFrom);
         if (!isCurrent()) return;
         start(i + LOOKAHEAD);
+
+        // Before the very first chunk, let chunk 2 catch up (never longer than
+        // MAX_BUFFER_WAIT_MS) so the first boundary doesn't have a pause.
+        if (i === 0 && chunks.length > 1) {
+          const second = jobs.get(1);
+          if (second) {
+            await Promise.race([
+              second.then(() => undefined, () => undefined),
+              new Promise<void>((resolve) => setTimeout(resolve, MAX_BUFFER_WAIT_MS)),
+            ]);
+            if (!isCurrent()) return;
+          }
+        }
+
+        if (import.meta.env.DEV) {
+          if (i === 0) {
+            console.log(`🔊 TTS speaking after ${Math.round(performance.now() - t0)}ms (${chunks.length} chunk${chunks.length > 1 ? 's' : ''})`);
+          } else {
+            console.log(`🔊 TTS pause before chunk ${i + 1}: ${waitedMs}ms`);
+          }
+        }
         await playUrl(url);
         if (!isCurrent()) return;
         spoken = i + 1;
